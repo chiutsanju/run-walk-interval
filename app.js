@@ -13,7 +13,7 @@ const SET_KEY = 'rw_settings';
 
 // ---------- 設定 ----------
 const settings = Object.assign(
-  { run: 120, walk: 60, gps: true, wake: false, mix: false, say: true },
+  { run: 120, walk: 60, gps: true, wake: false, mix: false, say: true, debug: false },
   JSON.parse(localStorage.getItem(SET_KEY) || '{}')
 );
 const LIMIT = { run: [15, 600], walk: [15, 300] };
@@ -58,7 +58,39 @@ function sayRound(n, delayMs = 0) {
   const u = new SpeechSynthesisUtterance(`第${n}組`);
   u.lang = 'zh-TW'; u.rate = 1.15; u.volume = 1;
   const v = zhVoice(); if (v) u.voice = v;
-  speechSynthesis.cancel(); speechSynthesis.speak(u);
+  u.onstart = () => dbg('語音開始 第' + n + '組');
+  u.onend = () => { dbg('語音結束'); kickAudio('語音後'); };
+  u.onerror = (e) => { dbg('語音錯誤 ' + e.error); kickAudio('語音錯誤後'); };
+  speechSynthesis.speak(u);
+}
+
+// 提示音若被停掉就接回去
+function kickAudio(why) {
+  if (!S || S.pauseAt) return;
+  if (audio.paused) {
+    dbg('接回提示音（' + why + '）');
+    audio.currentTime = phaseInfo().pos;
+    audio.play().catch((e) => dbg('接回失敗 ' + e.message));
+  }
+}
+
+// ---------- 診斷 ----------
+const dbgLog = [];
+function dbg(msg) {
+  const t = S ? (activeMs() / 1000).toFixed(1) : '-';
+  dbgLog.push(t + 's ' + msg);
+  if (dbgLog.length > 12) dbgLog.shift();
+}
+function renderDbg() {
+  const el = $('dbg'); if (!el) return;
+  el.hidden = !settings.debug;
+  if (!settings.debug) return;
+  const sess = ('audioSession' in navigator) ? navigator.audioSession.type : '無';
+  el.textContent =
+    `音檔：${audio.paused ? '暫停' : '播放'}｜位置 ${audio.currentTime.toFixed(1)}/${(audio.duration || 0).toFixed(0)}s｜` +
+    `rs=${audio.readyState} ns=${audio.networkState}｜錯誤 ${audio.error ? audio.error.code : '無'}｜音量 ${audio.volume} 靜音 ${audio.muted}\n` +
+    `語音：${'speechSynthesis' in window ? (speechSynthesis.speaking ? '說話中' : '閒置') : '不支援'}｜session ${sess}｜iOS ${navigator.userAgent.match(/OS [\d_]+/) || ''}\n` +
+    dbgLog.join('\n');
 }
 
 async function loadVoices(ctx) {
@@ -180,7 +212,7 @@ async function start(resumeFrom) {
 
   setAudioSession();
   audio.currentTime = phaseInfo().pos;
-  try { await audio.play(); } catch (e) { warn('無法播放提示音：' + e.message); }
+  audio.play().then(() => dbg('開始播放')).catch((e) => warn('無法播放提示音：' + e.message));
 
   showScreen('run');
   setupMediaSession();
@@ -241,7 +273,7 @@ function statHtml(r) {
 }
 
 // ---------- 畫面更新 ----------
-let lastSave = 0;
+let lastSave = 0, lastSync = 0, lastAT = -1, lastATMoved = Date.now();
 function tick() {
   if (!S) return;
   const p = phaseInfo(), paused = !!S.pauseAt;
@@ -267,13 +299,22 @@ function tick() {
     lastKey = key;
   }
 
-  // 音檔位置校正（例如被來電中斷後回來）
-  if (!paused && !audio.paused && document.visibilityState === 'visible') {
+  // 音檔位置校正（例如被來電中斷後回來）：最多 10 秒一次、誤差 > 2 秒才校正，避免一直跳動造成無聲
+  if (!paused && !audio.paused && document.visibilityState === 'visible' && Date.now() - lastSync > 10000) {
     let diff = audio.currentTime - p.pos;
     if (diff > cycleSec / 2) diff -= cycleSec;
     if (diff < -cycleSec / 2) diff += cycleSec;
-    if (Math.abs(diff) > 0.8) audio.currentTime = p.pos;
+    if (Math.abs(diff) > 2) { dbg('校正位置 差 ' + diff.toFixed(1) + 's'); audio.currentTime = p.pos; lastSync = Date.now(); }
   }
+  // 卡住偵測：應該在播卻 4 秒沒前進 → 重播
+  if (!paused && !audio.paused) {
+    if (Math.abs(audio.currentTime - lastAT) > 0.05) { lastAT = audio.currentTime; lastATMoved = Date.now(); }
+    else if (Date.now() - lastATMoved > 4000) {
+      dbg('播放卡住，重播'); lastATMoved = Date.now();
+      audio.pause(); audio.currentTime = p.pos; audio.play().catch((e) => dbg('重播失敗 ' + e.message));
+    }
+  }
+  renderDbg();
   if (Date.now() - lastSave > 5000) { saveLive(); lastSave = Date.now(); }
 }
 
@@ -345,6 +386,8 @@ function setupMediaSession() {
   navigator.mediaSession.playbackState = 'playing';
 }
 
+['pause', 'play', 'playing', 'waiting', 'stalled', 'ended', 'error', 'suspend', 'seeking', 'seeked'].forEach((ev) =>
+  audio.addEventListener(ev, () => { if (S) dbg('音檔事件 ' + ev); }));
 audio.addEventListener('pause', () => {
   if (S && !S.pauseAt) warn('提示音被中斷（可能是來電或其他 App 播放聲音）。時間仍在計算，按畫面任一處恢復提示。');
 });
@@ -369,6 +412,7 @@ function renderSetup() {
   $('optWake').checked = settings.wake;
   $('optMix').checked = settings.mix;
   $('optSay').checked = settings.say;
+  $('optDebug').checked = settings.debug;
 }
 
 document.querySelectorAll('.stepper').forEach((st) => {
@@ -383,7 +427,7 @@ document.querySelectorAll('.presets button').forEach((b) => b.addEventListener('
   const [r, w] = b.dataset.p.split(',').map(Number);
   settings.run = r; settings.walk = w; saveSettings(); renderSetup(); rebuildSoon();
 }));
-['gps', 'wake', 'mix', 'say'].forEach((k) => {
+['gps', 'wake', 'mix', 'say', 'debug'].forEach((k) => {
   const el = $('opt' + k[0].toUpperCase() + k.slice(1));
   el.addEventListener('change', () => { settings[k] = el.checked; saveSettings(); });
 });
