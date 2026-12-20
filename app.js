@@ -44,25 +44,48 @@ const ROUND_AFTER_RUN = 1300;  // 號角約 0.91 秒，停 0.4 秒後念組數
 const ROUND_AFTER_WALK = 2300; // take a break! 約 0.5～1.9 秒，停 0.4 秒後念組數
 
 // ---------- 念組數（只在螢幕亮著時） ----------
+// 用預錄的 rounds/N.m4a（第 1～300 組），經 Web Audio 精準排程播放；不用 iPhone 內建語音（時間不準、會壓低其他聲音）
+const ROUND_MAX = 300;
+const ROUND_CLIP_MAX = 1.4;    // 最長一段約 1.3 秒
 let lastKey = -1;
-function zhVoice() {
-  const vs = speechSynthesis.getVoices();
-  return vs.find((x) => /zh[-_]TW/i.test(x.lang)) || vs.find((x) => /^zh/i.test(x.lang)) || null;
+let actx = null;
+const roundCache = new Map();
+function unlockSpeech() {   // iOS 需在使用者點按時建立並啟動 AudioContext
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state !== 'running') actx.resume();
+    const b = actx.createBuffer(1, 1, actx.sampleRate), src = actx.createBufferSource();
+    src.buffer = b; src.connect(actx.destination); src.start(0);
+  } catch (e) { dbg('AudioContext 失敗 ' + e.message); }
 }
-function unlockSpeech() {   // iOS 需在使用者點按時先講一次，之後才能自動講
-  if (!('speechSynthesis' in window)) return;
-  const u = new SpeechSynthesisUtterance(' '); u.volume = 0; speechSynthesis.speak(u);
+function loadRound(n) {
+  if (!actx || n < 1 || n > ROUND_MAX) return Promise.resolve(null);
+  if (!roundCache.has(n)) {
+    const pr = fetch(`rounds/${n}.m4a`).then((r) => r.arrayBuffer())
+      .then((ab) => new Promise((ok, ng) => actx.decodeAudioData(ab, ok, ng)))
+      .catch((e) => { dbg('組數音檔載入失敗 ' + n); roundCache.delete(n); return null; });
+    roundCache.set(n, pr);
+    if (roundCache.size > 6) roundCache.delete(roundCache.keys().next().value);
+  }
+  return roundCache.get(n);
 }
-function sayRound(n, delayMs = 0) {
-  if (!settings.say || !('speechSynthesis' in window)) return;
-  if (delayMs > 0) { setTimeout(() => { if (S && !S.pauseAt) sayRound(n, 0); }, delayMs); return; }
-  const u = new SpeechSynthesisUtterance(`第${n}組`);
-  u.lang = 'zh-TW'; u.rate = 1.15; u.volume = 1;
-  const v = zhVoice(); if (v) u.voice = v;
-  u.onstart = () => dbg('語音開始 第' + n + '組');
-  u.onend = () => { dbg('語音結束'); kickAudio('語音後'); };
-  u.onerror = (e) => { dbg('語音錯誤 ' + e.error); kickAudio('語音錯誤後'); };
-  speechSynthesis.speak(u);
+// phaseLen：本段長度（秒），into：已進入本段幾秒
+function sayRound(n, isRun, into, phaseLen) {
+  if (!settings.say || !actx) return;
+  const at = (isRun ? ROUND_AFTER_RUN : ROUND_AFTER_WALK) / 1000;
+  const countdownAt = phaseLen >= 10 ? phaseLen - 3 : phaseLen;
+  if (at + ROUND_CLIP_MAX + 0.3 > countdownAt) { dbg('本段太短，不念組數'); return; }
+  const target = performance.now() + Math.max(0, at - into) * 1000;
+  if (actx.state !== 'running') actx.resume();
+  loadRound(n).then((buf) => {
+    if (!buf || !S || S.pauseAt) return;
+    const wait = (target - performance.now()) / 1000;
+    if (wait < -0.3) { dbg('組數音檔太晚載入，略過'); return; }
+    const src = actx.createBufferSource(); src.buffer = buf; src.connect(actx.destination);
+    src.start(actx.currentTime + Math.max(0, wait));
+    dbg(`排程念 第${n}組（${Math.max(0, wait).toFixed(2)}s 後）`);
+  });
+  loadRound(isRun ? n : n + 1);   // 預先載入下一段要念的
 }
 
 // 提示音若被停掉就接回去
@@ -90,7 +113,7 @@ function renderDbg() {
   el.textContent =
     `音檔：${audio.paused ? '暫停' : '播放'}｜位置 ${audio.currentTime.toFixed(1)}/${(audio.duration || 0).toFixed(0)}s｜` +
     `rs=${audio.readyState} ns=${audio.networkState}｜錯誤 ${audio.error ? audio.error.code : '無'}｜音量 ${audio.volume} 靜音 ${audio.muted}\n` +
-    `語音：${'speechSynthesis' in window ? (speechSynthesis.speaking ? '說話中' : '閒置') : '不支援'}｜session ${sess}｜iOS ${navigator.userAgent.match(/OS [\d_]+/) || ''}\n` +
+    `組數音效：${actx ? actx.state : '未啟動'}｜session ${sess}｜iOS ${navigator.userAgent.match(/OS [\d_]+/) || ''}\n` +
     dbgLog.join('\n');
 }
 
@@ -296,7 +319,7 @@ function tick() {
   const key = p.round * 2 + (p.isRun ? 0 : 1);
   if (key !== lastKey) {
     if (!paused && document.visibilityState === 'visible' && p.into < 1.0)
-      sayRound(p.round, Math.max(0, (p.isRun ? ROUND_AFTER_RUN : ROUND_AFTER_WALK) - p.into * 1000));
+      sayRound(p.round, p.isRun, p.into, p.isRun ? S.run : S.walk);
     lastKey = key;
   }
 
@@ -401,6 +424,7 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible' || !S) return;
   if (settings.wake && !S.pauseAt) requestWake();
   if (!S.pauseAt && audio.paused) { audio.currentTime = phaseInfo().pos; audio.play().catch(() => {}); }
+  if (actx && actx.state !== 'running') actx.resume().catch(() => {});
   tick();
 });
 window.addEventListener('pagehide', saveLive);

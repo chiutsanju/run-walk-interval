@@ -1,7 +1,8 @@
 // 離線快取：有網路時抓最新版並更新快取；沒網路（比賽現場）時用快取
-const CACHE = 'runwalk-v6';
+const CACHE = 'runwalk-v7';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
-  'audio/run.wav', 'audio/walk.wav', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
+  'audio/run.wav', 'audio/walk.wav', 'icon-180.png', 'icon-192.png', 'icon-512.png',
+  ...Array.from({ length: 300 }, (_, i) => `rounds/${i + 1}.m4a`)];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(FILES)).then(() => self.skipWaiting()));
 });
