@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="跑走間歇">
+<meta name="theme-color" content="#111418">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<link rel="stylesheet" href="style.css">
+<title>跑走間歇</title>
+</head>
+<body>
+<main id="app">
+
+  <!-- 設定畫面 -->
+  <section id="setup" class="screen active">
+    <h1>跑走間歇</h1>
+    <p class="sub">設定好跑、走的時間，按「開始」後持續循環</p>
+
+    <div class="card">
+      <div class="row">
+        <span class="label run-c">跑步</span>
+        <div class="stepper" data-key="run">
+          <button data-d="-15" aria-label="減少跑步時間">−</button>
+          <output id="runOut">2:00</output>
+          <button data-d="15" aria-label="增加跑步時間">＋</button>
+        </div>
+      </div>
+      <div class="row">
+        <span class="label walk-c">走路</span>
+        <div class="stepper" data-key="walk">
+          <button data-d="-15" aria-label="減少走路時間">−</button>
+          <output id="walkOut">1:00</output>
+          <button data-d="15" aria-label="增加走路時間">＋</button>
+        </div>
+      </div>
+      <div class="presets">
+        <button data-p="120,60">跑2 走1</button>
+        <button data-p="180,60">跑3 走1</button>
+        <button data-p="240,60">跑4 走1</button>
+        <button data-p="60,30">跑1 走30秒</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <label class="switch"><input type="checkbox" id="optGps" checked><span>記錄 GPS 距離與配速</span></label>
+      <label class="switch"><input type="checkbox" id="optSay" checked><span>螢幕亮著時念出「第幾組」</span></label>
+      <label class="switch"><input type="checkbox" id="optWake"><span>螢幕保持亮著（較耗電）</span></label>
+      <label class="switch"><input type="checkbox" id="optMix"><span>與音樂一起播放（鎖定螢幕時不會提示）</span></label>
+    </div>
+
+    <button id="btnStart" class="big go">開始</button>
+    <p id="loadMsg" class="hint"></p>
+
+    <details class="card">
+      <summary>過去紀錄</summary>
+      <ul id="history"></ul>
+    </details>
+  </section>
+
+  <!-- 運動中畫面 -->
+  <section id="run" class="screen">
+    <div id="phaseBox">
+      <div id="phaseName">跑步</div>
+      <div id="phaseLeft">2:00</div>
+      <div class="bar"><div id="phaseBar"></div></div>
+      <div id="nextHint">下一段：走路 1:00</div>
+    </div>
+
+    <div class="stats">
+      <div><b id="sTotal">0:00:00</b><small>總時間</small></div>
+      <div><b id="sRound">1</b><small>第幾輪</small></div>
+      <div><b id="sDist">0.00</b><small>公里</small></div>
+      <div><b id="sPace">--</b><small>目前配速</small></div>
+      <div><b id="sAvg">--</b><small>平均配速</small></div>
+      <div><b id="sGps">--</b><small>GPS</small></div>
+    </div>
+
+    <p id="warn" class="warn" hidden></p>
+
+    <div class="ctrl">
+      <button id="btnPause" class="big">暫停</button>
+      <button id="btnStop" class="big stop">結束</button>
+    </div>
+    <p class="hint">鎖定螢幕後仍會提示（不念組數）。結束需連按兩次。</p>
+  </section>
+
+  <!-- 結算畫面 -->
+  <section id="done" class="screen">
+    <h1>完成！</h1>
+    <div class="stats" id="summary"></div>
+    <button id="btnBack" class="big go">回到首頁</button>
+  </section>
+
+</main>
+<script src="app.js"></script>
+</body>
+</html>
