@@ -38,9 +38,10 @@ let builtKey = '';
 let cycleUrl = null;
 let voices = null;
 let building = null;
-// 開始走路：嗶聲後先留空約 1.7 秒，螢幕亮著時在這段空檔念「第 N 組」，再接預錄的 take a break!
-const VOICE_AT = 1.7;
-const FANFARE_MS = 950;   // 號角長度，跑步階段等號角響完再念組數
+// 「第 N 組」放在所有預錄聲音結束後才念，避免互相干擾（iOS 念語音時會壓低其他聲音）
+const VOICE_AT = 0.5;          // 開始走路：嗶聲後 0.5 秒念 take a break!
+const ROUND_AFTER_RUN = 1300;  // 號角約 0.91 秒，停 0.4 秒後念組數
+const ROUND_AFTER_WALK = 2300; // take a break! 約 0.5～1.9 秒，停 0.4 秒後念組數
 
 // ---------- 念組數（只在螢幕亮著時） ----------
 let lastKey = -1;
@@ -126,7 +127,7 @@ async function buildCycle() {
   const ctx = new OAC(1, total * SR, SR);
   const v = await loadVoices(ctx);
 
-  // 開始跑步：號角（螢幕亮著時，號角後念「第 N 組」）
+  // 開始跑步：號角（螢幕亮著時，號角結束後念「第 N 組」）
   voice(ctx, v.run, 0);
   // 開始走路：低音兩聲＋語音
   beep(ctx, run, 660, 0.15); beep(ctx, run + 0.22, 660, 0.15);
@@ -295,7 +296,7 @@ function tick() {
   const key = p.round * 2 + (p.isRun ? 0 : 1);
   if (key !== lastKey) {
     if (!paused && document.visibilityState === 'visible' && p.into < 1.0)
-      sayRound(p.round, p.isRun ? Math.max(0, FANFARE_MS - p.into * 1000) : 0);
+      sayRound(p.round, Math.max(0, (p.isRun ? ROUND_AFTER_RUN : ROUND_AFTER_WALK) - p.into * 1000));
     lastKey = key;
   }
 

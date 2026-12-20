@@ -1,5 +1,5 @@
 // 離線快取：有網路時抓最新版並更新快取；沒網路（比賽現場）時用快取
-const CACHE = 'runwalk-v5';
+const CACHE = 'runwalk-v6';
 const FILES = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest',
   'audio/run.wav', 'audio/walk.wav', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => {
